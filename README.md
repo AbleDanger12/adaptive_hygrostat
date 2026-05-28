@@ -1,63 +1,89 @@
-[![ko-fi](https://www.ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/S6S116FB5)
+# Adaptive Hygrostat for Home Assistant
 
-# Generic Hygrostat for Home Assistant
+The **Adaptive Hygrostat** is a custom binary sensor integration for Home Assistant designed specifically for bathroom exhaust fans.
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/custom-components/hacs)
+Unlike standard static hygrostats that trigger at a fixed humidity percentage, this integration detects **humidity spikes** (rapid rate of rise) caused by a shower or bath. It automatically establishes and locks a dynamic target baseline relative to the room's conditions right before the spike started, making it work reliably across all seasons without manual adjustment.
 
-Due to the fact that humidity levels are different during the summer and winter, a static humidity level switching the fan is on/off is not possible. This binary_sensor detects high rises in humidity and switches on. And switches off when the humidity is back to normal.
+## Features
 
-Inspired by:
-https://www.domoticz.com/wiki/Humidity_control
+- **Spike Detection:** Triggers only when humidity rises rapidly over a short period.
+- **Dynamic Baseline:** Automatically calculates the pre-shower baseline by tracking a rolling window of history.
+- **Optional Reference Sensor:** Compares the bathroom sensor directly to a reference sensor (e.g., bedroom or hallway humidity). This provides a weather-proof baseline that automatically adjusts for home-wide shifts.
+- **Configurable Baseline Window:** Customize the rolling window duration and update intervals.
+- **Safety Timers:** Configure minimum and maximum run timers to safeguard your fan and ensure it dries the room fully without running indefinitely.
 
-## Setup
-In your `configuration.yaml` you'll need:
+---
+
+## Installation
+
+### Method 1: Install via HACS (Recommended)
+
+1. Open **HACS** in your Home Assistant instance.
+2. Click the three dots in the top-right corner and select **Custom repositories**.
+3. Add the repository:
+   - **Repository:** `https://github.com/AbleDanger12/adaptive_hygrostat`
+   - **Category:** `Integration`
+4. Click **Add**, then find and install **Adaptive Hygrostat**.
+5. Restart Home Assistant.
+
+### Method 2: Manual Installation
+
+1. Download the `adaptive_hygrostat` folder from the `custom_components` directory in this repository.
+2. Copy it into your Home Assistant's `/config/custom_components/` directory.
+3. Restart Home Assistant.
+
+---
+
+## Configuration
+
+Add the platform to your `configuration.yaml` file:
+
+### Example 1: Basic Configuration (No Reference Sensor)
+This mimics the original HACS component. It monitors a single sensor and detects spikes relative to the rolling minimum of the last 15 minutes.
 
 ```yaml
 binary_sensor:
-- platform: generic_hygrostat
-  name: Bathroom Hygrostat
-  sensor: sensor.bathroom_climate_humidity # Source humidity sensor
-  attribute: humidity # Optional use sensor attribute instead of state.
-  delta_trigger: 3 # Optional humidity swing to detect. Default = 3
-  target_offset: 3 # Optional dehumidification target offset. Default = 3
-  min_on_time: 300 # Optional min on time in seconds. Default = 0 seconds
-  max_on_time: 7200 # Optional safety max on time in seconds. Default = 7200 seconds
-  sample_interval: 300 # Optional time between taking humidity samples in seconds, default 300 seconds
-  min_humidity: 30 # Optional minimum humidity to enable dehumidification. Default = 0
-  unique_id: bathroom_hygrostat # Optional ID that uniquely identifies this sensor. Set this to a unique value to allow customization through the UI.
+  - platform: adaptive_hygrostat
+    name: Bathroom Hygrostat
+    sensor: sensor.bathroom_humidity
+    delta_trigger: 3.0       # Trigger when humidity rises 3% above baseline
+    target_offset: 3.0       # Turn off when humidity drops back to baseline + 3%
+    sample_interval: 00:05:00  # Take sample every 5 minutes
+    sample_duration: 00:15:00  # Rolling window size (15 minutes = 3 samples)
+    min_on_time: 00:05:00    # Run for at least 5 minutes
+    max_on_time: 01:00:00    # Safety timeout of 1 hour
 ```
-It will create a binary sensor called `binary_sensor.bathroom_hygrostat`.
-Next, add some automations to switch your fan:
+
+### Example 2: Reference-Based Configuration (Recommended)
+This uses your bedroom or hallway humidity sensor as a real-time, drift-free reference. The baseline automatically shifts with changes in weather or AC usage, preventing false triggers.
 
 ```yaml
-automation:
-- alias: Bathroom Hygrostat On
-  trigger:
-    platform: state
-    entity_id: binary_sensor.bathroom_hygrostat
-    to: 'on'
-  action:
-    - service: switch.turn_on
-      entity_id: switch.fan
-
-- alias: Bathroom Hygrostat Off
-  trigger:
-    platform: state
-    entity_id: binary_sensor.bathroom_hygrostat
-    to: 'off'
-  action:
-    - service: switch.turn_off
-      entity_id: switch.fan
+binary_sensor:
+  - platform: adaptive_hygrostat
+    name: Bathroom Hygrostat
+    sensor: sensor.bathroom_humidity
+    reference_sensor: sensor.bedroom_humidity  # Uses bedroom as ambient baseline
+    delta_trigger: 5.0       # Trigger when bathroom is 5% wetter than bedroom baseline
+    target_offset: 2.0       # Turn off when bathroom drops to bedroom + 2%
+    sample_interval: 00:01:00  # Sample every 1 minute for faster response
+    sample_duration: 00:10:00  # Rolling window size (10 minutes)
 ```
 
+---
 
-## Installation
-### HACS [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/custom-components/hacs)
-1. In HACS Store, search for [***basschipper/homeassistant-generic-hygrostat***]
-1. Install the custom integration
-1. Setup the generic hygrostat custom integration as described above
+## Configuration Variables
 
-### Manual
-1. Clone this repo
-1. Copy the `custom_components/generic_hygrostat` folder into your HA's `custom_components` folder
-1. Setup the generic hygrostat custom integration as described above
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `name` | string | **Required** | The name of the binary sensor. |
+| `sensor` | string | **Required** | The entity ID of the humidity sensor to monitor. |
+| `attribute` | string | Optional | Sensor attribute containing the humidity value (if not the state). |
+| `reference_sensor` | string | Optional | An entity ID of a reference humidity sensor to calculate the baseline. |
+| `delta_trigger` | float | `3.0` | The humidity rise percentage above baseline required to trigger. |
+| `target_offset` | float | `3.0` | Offset added to baseline to determine the turn-off target. |
+| `sample_interval` | time_period | `00:05:00` | Time between sample recordings. |
+| `sample_duration` | time_period | `00:15:00` | The length of history tracked to find the lowest sample. |
+| `min_on_time` | time_period | `00:00:00` | The minimum duration the sensor remains in an `on` state. |
+| `max_on_time` | time_period | `02:00:00` | Safety limit to force the sensor `off` if target is not met. |
+| `min_humidity` | float | `0.0` | Minimum absolute humidity required to allow triggers. |
+| `unique_id` | string | Optional | Unique ID for UI entity settings. |

@@ -1,0 +1,9 @@
+{
+  "domain": "adaptive_hygrostat",
+  "name": "Adaptive Hygrostat",
+  "documentation": "https://github.com/AbleDanger12/adaptive_hygrostat",
+  "dependencies": [],
+  "codeowners": ["@AbleDanger12"],
+  "requirements": [],
+  "version": "1.0.0"
+}
